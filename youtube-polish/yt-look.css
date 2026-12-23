@@ -1,0 +1,42 @@
+/* True black, one soft surface colour, thin lines. Dark theme only; nothing is moved. */
+html[dark]:not([yp-no-look]) {
+  --yp-line: rgba(255, 255, 255, 0.09);
+  --yp-soft: rgba(255, 255, 255, 0.055);
+}
+html[dark]:not([yp-no-look]),
+html[dark]:not([yp-no-look]) [dark] {
+  --yt-sys-color-baseline--base-background: #000 !important;
+  --yt-sys-color-baseline--raised-background: #0e0e0e !important;
+  --yt-sys-color-baseline--menu-background: #141414 !important;
+  --yt-spec-base-background: #000 !important;
+  --yt-spec-raised-background: #0e0e0e !important;
+  --yt-spec-menu-background: #141414 !important;
+}
+html[dark]:not([yp-no-look]) body,
+html[dark]:not([yp-no-look]) ytd-app { background: #000 !important; }
+html[dark]:not([yp-no-look]) ytd-masthead #background.ytd-masthead {
+  background: #000 !important;
+  border-bottom: 1px solid var(--yp-line);
+  box-sizing: border-box;
+}
+html[dark]:not([yp-no-look]) #description.ytd-watch-metadata,
+html[dark]:not([yp-no-look]) ytd-playlist-panel-renderer #container.ytd-playlist-panel-renderer {
+  border: 1px solid var(--yp-line) !important;
+  border-radius: 14px !important;
+  background-color: #0b0b0b !important;
+  box-sizing: border-box;
+}
+/* a soft plate behind what the mouse is on */
+html[dark]:not([yp-no-look]) :is(#secondary yt-lockup-view-model, ytd-video-renderer, ytd-comment-thread-renderer, ytd-rich-item-renderer) {
+  border-radius: 14px;
+}
+html[dark]:not([yp-no-look]) :is(ytd-video-renderer, ytd-comment-thread-renderer):hover {
+  background-color: var(--yp-soft);
+  box-shadow: 0 0 0 8px var(--yp-soft);
+}
+/* dark pictures keep their edge on black */
+html[dark]:not([yp-no-look]) :is(yt-thumbnail-view-model, ytd-thumbnail a#thumbnail, ytm-shorts-lockup-view-model .shortsLockupViewModelHostThumbnailContainer) {
+  outline: 1px solid var(--yp-line);
+  outline-offset: -1px;
+}
+html[dark]:not([yp-no-look]) ::selection { background: #fff; color: #000; }

@@ -1,0 +1,25 @@
+{
+  "manifest_version": 3,
+  "name": "YouTube Polish + Hide Scrollbars",
+  "version": "2.1",
+  "description": "Hides scrollbars everywhere. On YouTube: fixes cut-off pages, adds calm animations and a true black look.",
+  "permissions": ["storage"],
+  "background": { "service_worker": "update.js" },
+  "action": { "default_popup": "popup.html", "default_title": "YouTube Polish" },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "css": ["hide.css"],
+      "all_frames": true,
+      "match_about_blank": true,
+      "match_origin_as_fallback": true,
+      "run_at": "document_start"
+    },
+    {
+      "matches": ["https://www.youtube.com/*"],
+      "css": ["yt-fix.css", "yt-look.css", "yt-motion.css"],
+      "js": ["yt.js"],
+      "run_at": "document_start"
+    }
+  ]
+}

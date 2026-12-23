@@ -1,0 +1,17 @@
+/* With a playlist, mix, live chat or transcript open, YouTube insists on a player at least 380px tall. For a
+   cinema-wide video that means a column of 900px or more, which with the 320px video list doesn't fit a window
+   under about 1240px: the page then spills over both edges, cutting off comments and titles. A lower minimum
+   lets the player and its column take the room there is. Every size YouTube works out from it follows. */
+@media (max-width: 1400px) {
+  html:not([yp-no-fix]) ytd-watch-flexy[is-two-columns_][is-extra-wide-video_] {
+    --ytd-watch-flexy-min-player-height: 240px !important;
+  }
+}
+/* The list beside the video: smaller pictures in a narrow window, so the titles can be read. */
+@media (max-width: 1300px) {
+  html:not([yp-no-fix]) ytd-watch-flexy[is-two-columns_] #secondary yt-lockup-view-model .ytLockupViewModelContentImage {
+    width: 150px !important;
+    max-width: 150px !important;
+    flex: none !important;
+  }
+}

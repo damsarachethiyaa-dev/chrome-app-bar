@@ -1,0 +1,18 @@
+<!doctype html><meta charset="utf-8"><title>YouTube Polish</title>
+<style>
+  :root { color-scheme: dark; }
+  body { width: 264px; margin: 0; padding: 18px 18px 14px; background: #000; color: #fff; font: 13.5px/1.4 "Segoe UI Variable Text", "Segoe UI", sans-serif; }
+  h1 { margin: 0 0 10px; font-size: 15px; font-weight: 600; }
+  label { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 10px 0; border-top: 1px solid #1f1f1f; cursor: pointer; }
+  small { display: block; color: #9a9a9a; font-size: 12px; }
+  input { appearance: none; flex: none; width: 36px; height: 20px; margin: 0; border-radius: 10px; background: #333; position: relative; cursor: pointer; transition: background-color .18s ease; }
+  input::after { content: ""; position: absolute; inset: 3px auto 3px 3px; width: 14px; border-radius: 50%; background: #aaa; transition: transform .2s cubic-bezier(.23,1,.32,1), background-color .18s ease; }
+  input:checked { background: #fff; } input:checked::after { transform: translateX(16px); background: #000; }
+  input:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+  @media (prefers-reduced-motion: reduce) { input, input::after { transition: none; } }
+</style>
+<h1>YouTube Polish</h1>
+<label><span>Fit the page<small>No more cut-off comments</small></span><input type="checkbox" id="fix"></label>
+<label><span>Animations<small>Videos, comments, menus, buttons</small></span><input type="checkbox" id="motion"></label>
+<label><span>Black look<small>True black with thin lines</small></span><input type="checkbox" id="look"></label>
+<script src="popup.js"></script>

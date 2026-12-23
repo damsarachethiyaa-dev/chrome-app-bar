@@ -1,0 +1,58 @@
+/* Only opacity and transform move, so the graphics card does the work. Nothing loops. */
+@media (prefers-reduced-motion: no-preference) {
+  html:not([yp-no-motion]) {
+    --yp-out: cubic-bezier(0.23, 1, 0.32, 1);
+  }
+
+  /* things arriving: videos, comments, list entries */
+  html:not([yp-no-motion]) :is(ytd-rich-item-renderer, ytd-video-renderer, #secondary yt-lockup-view-model, ytd-comment-thread-renderer,
+      ytd-playlist-panel-video-renderer, ytd-channel-renderer, ytm-shorts-lockup-view-model) {
+    transition: opacity 420ms var(--yp-out), transform 420ms var(--yp-out), background-color 180ms ease, box-shadow 180ms ease;
+    @starting-style {
+      opacity: 0;
+      transform: translateY(14px);
+    }
+  }
+  html:not([yp-no-motion]) :is(ytd-rich-item-renderer, ytd-video-renderer, yt-lockup-view-model, ytd-comment-thread-renderer):nth-child(4n + 2) { transition-delay: 40ms, 40ms, 0s, 0s; }
+  html:not([yp-no-motion]) :is(ytd-rich-item-renderer, ytd-video-renderer, yt-lockup-view-model, ytd-comment-thread-renderer):nth-child(4n + 3) { transition-delay: 80ms, 80ms, 0s, 0s; }
+  html:not([yp-no-motion]) :is(ytd-rich-item-renderer, ytd-video-renderer, yt-lockup-view-model, ytd-comment-thread-renderer):nth-child(4n + 4) { transition-delay: 120ms, 120ms, 0s, 0s; }
+
+  /* changing page */
+  html:not([yp-no-motion]) ytd-page-manager > :is(ytd-browse, ytd-search) {
+    transition: opacity 260ms var(--yp-out);
+    @starting-style { opacity: 0; }
+  }
+
+  /* title, channel row and description under a new video */
+  html:not([yp-no-motion]) ytd-watch-metadata {
+    transition: opacity 360ms var(--yp-out), transform 360ms var(--yp-out);
+    @starting-style { opacity: 0; transform: translateY(10px); }
+  }
+
+  /* menus and suggestions open from where they hang */
+  html:not([yp-no-motion]) :is(ytd-menu-popup-renderer, ytd-multi-page-menu-renderer, yt-sheet-view-model, .ytSearchboxComponentSuggestionsContainer) {
+    transform-origin: top center;
+    transition: opacity 200ms var(--yp-out), transform 200ms var(--yp-out);
+    @starting-style { opacity: 0; transform: translateY(-6px) scale(0.97); }
+  }
+
+  /* pictures ease closer under the mouse */
+  html:not([yp-no-motion]) :is(yt-thumbnail-view-model, ytd-thumbnail a#thumbnail) { overflow: hidden; }
+  html:not([yp-no-motion]) :is(yt-thumbnail-view-model .ytThumbnailViewModelImage img, ytd-thumbnail yt-image img, ytm-shorts-lockup-view-model img) {
+    transition: transform 380ms var(--yp-out);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    html:not([yp-no-motion]) :is(yt-lockup-view-model:hover .ytThumbnailViewModelImage img, ytd-video-renderer:hover ytd-thumbnail yt-image img,
+        ytd-rich-item-renderer:hover :is(.ytThumbnailViewModelImage img, ytd-thumbnail yt-image img), ytm-shorts-lockup-view-model:hover img) {
+      transform: scale(1.045);
+    }
+  }
+
+  /* buttons give a little when pressed */
+  html:not([yp-no-motion]) :is(.ytSpecButtonShapeNextHost, .ytChipShapeButtonReset, ytd-mini-guide-entry-renderer, ytd-guide-entry-renderer) {
+    transition: transform 160ms var(--yp-out), background-color 160ms ease;
+  }
+  html:not([yp-no-motion]) :is(.ytSpecButtonShapeNextHost, .ytChipShapeButtonReset, ytd-mini-guide-entry-renderer, ytd-guide-entry-renderer):active {
+    transform: scale(0.95);
+  }
+}
