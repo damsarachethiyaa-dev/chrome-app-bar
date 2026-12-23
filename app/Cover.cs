@@ -1,4 +1,4 @@
-// Lets the bar slide over the page instead of pushing it down.
+// Draws the sliding bar, so that it moves cleanly: either over a still page, or pushing the page down with it.
 //
 // The bar belongs to Chrome's window, so showing it means moving that window down, page and all. While the bar is out,
 // this see-through, click-through window lies exactly over the page and shows two live copies that Windows itself draws
@@ -30,6 +30,9 @@ class Cover : NativeWindow
 
     public bool Shown { get { return on; } }
 
+    // The page's copy moves down with the bar instead of standing still.
+    public bool Push;
+
     // Gets everything ready while nothing is moving, so the first slide starts as fast as the others.
     public bool Ready(Rectangle work, int border, int off, int dpi)
     {
@@ -60,11 +63,13 @@ class Cover : NativeWindow
     }
 
     // Covers the page with its own copy: nothing changes to the eye.
-    public void Open()
+    public void Open(double p)
     {
         if (on) return;
+        rows = at.Height;
+        barY = int.MinValue;
+        Bar(p);
         Page(at.Height);
-        Bar(0);
         Place(true);
         N.SetWindowPos(Handle, IntPtr.Zero, 0, 0, 0, 0, Still | 0x0004 | 0x0040);
         on = true;
@@ -81,20 +86,27 @@ class Cover : NativeWindow
     public void Page(int count)
     {
         rows = count;
-        Copy(page, new N.R(0, 0, at.Width, rows), new N.R(border, off, border + at.Width, off + rows), 255, true);
+        PlacePage();
         Redraw();
+    }
+
+    void PlacePage()
+    {
+        int down = Push ? Math.Max(0, barY) : 0;
+        Copy(page, new N.R(0, down, at.Width, down + rows), new N.R(border, off, border + at.Width, off + rows), 255, true);
     }
 
     // The bar's copy: 0 = above the edge, 1 = all of it. It comes in softly, its shadow with it.
     public void Bar(double p)
     {
         int height = off - border, y = (int)Math.Round(height * p);
-        byte light = (byte)Math.Round(255 * Math.Min(1, p / 0.7));
+        byte light = Push ? (byte)255 : (byte)Math.Round(255 * Math.Min(1, p / 0.7));
         if (y == barY && light == barLight) return;
         barY = y; barLight = light;
+        if (Push) PlacePage();
         Copy(bar, new N.R(0, y - height, at.Width, y), new N.R(border, border, border + at.Width, off), light, p > 0);
         int depth = 14 * dpi / 96;
-        if (shade != IntPtr.Zero) Copy(shade, new N.R(0, y, at.Width, y + depth), new N.R(0, 0, 64, 16), (byte)Math.Round(light * p), p > 0);
+        if (shade != IntPtr.Zero) Copy(shade, new N.R(0, y, at.Width, y + depth), new N.R(0, 0, 64, 16), (byte)Math.Round(light * p), p > 0 && !Push);
         Redraw();
     }
 

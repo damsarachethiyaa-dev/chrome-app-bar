@@ -22,8 +22,8 @@ using Microsoft.Win32;
 [assembly: AssemblyDescription("Installs Chrome App Bar")]
 [assembly: AssemblyCompany("Chrome App Bar")]
 [assembly: AssemblyCopyright("Chethiya")]
-[assembly: AssemblyVersion("2.0.0.0")]
-[assembly: AssemblyFileVersion("2.0.0.0")]
+[assembly: AssemblyVersion("2.2.0.0")]
+[assembly: AssemblyFileVersion("2.2.0.0")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 
 namespace ChromeAppBarSetup
