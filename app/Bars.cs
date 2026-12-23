@@ -14,7 +14,7 @@
 //                      Windows still draws an empty strip there, or thick borders with its frame drawing switched off.)
 //   Full screen (F11 or a video)  left alone.
 //
-// How the bar comes in: over the page (see Cover.cs), or, if the user prefers that, by moving the window down.
+// How the bar comes in: over the page, or pushing the page down. Either way it is drawn by the cover (see Cover.cs).
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -39,6 +39,8 @@ class Win
     public Rectangle Work;      // work area of the screen it fills (Max)
     public int Border;          // invisible frame around a maximised window
     public int Off = 30;        // how far the window sits above the screen edge when hidden: frame + bar
+    public int Miss;            // how far the page is from the screen edge, and since when
+    public long MissAt = -1;
     public int OffDpi, Tries;   // the scale Off was measured at; corrections made since the last change
     public N.R Last;            // where this program last put it (Max)
     public N.R Seen;            // its rect at the previous check
@@ -340,7 +342,7 @@ class Bars
         }
 
         if (w.P != w.Goal || w.Dwell >= 0 || (w.Held && w.Over) || (close && (now - movedAt < 250 || fake))) return Pace.Frame;
-        if (w.Show || w.Over || w.Held || w.MaxAt >= 0 || w.VerifyAt >= 0 || w.Redo || w.FromMin || w.Leave >= 0 || w.MovedAt >= 0 || w.WasDown
+        if (w.Show || w.Over || w.Held || w.MaxAt >= 0 || w.VerifyAt >= 0 || w.Redo || w.FromMin || w.Leave >= 0 || w.MovedAt >= 0 || w.MissAt >= 0 || w.WasDown
             || now < w.SettleUntil || (w.GaveUp && zoomed && w.Refused <= 5) || (w.Mode == Mode.Max && front == w.H)) return Pace.Soon;
         return Pace.Asleep;
     }
@@ -444,16 +446,23 @@ class Bars
                     return;
                 }
                 w.MovedAt = -1;
-                if (w.VerifyAt >= 0 && now >= w.VerifyAt && w.P == w.Goal && !down && top != int.MinValue && N.Same(r, w.Last))
+                // The page should start exactly at the screen edge. It doesn't if the bar was measured wrong, or when Chrome
+                // puts a second bar under the title bar (an app showing another address), or takes it away again. Both
+                // bars are then hidden and come in together. Looked at all the time, and acted on once it has held still.
+                if ((w.VerifyAt < 0 || now >= w.VerifyAt) && w.P == w.Goal && !down && top != int.MinValue && N.Same(r, w.Last))
                 {
                     w.VerifyAt = -1;
-                    // The page should start exactly at the screen edge. Anything that isn't a bar's height away
-                    // (a message strip under the bar) is left alone.
                     int miss = top - r.T - w.Off, dpi = N.GetDpiForWindow(w.H), off = w.Off + miss, barNow = off - w.Border;
-                    if (miss == 0) { w.Tries = 0; barByDpi[dpi] = barNow; }
-                    else if (w.Tries < 4 && barNow >= 20 * dpi / 96 && barNow <= 46 * dpi / 96)
+                    if (miss == 0)
                     {
-                        w.Tries++;
+                        w.Tries = 0; w.MissAt = -1;
+                        if (barNow <= 46 * dpi / 96) barByDpi[dpi] = barNow;    // the title bar alone
+                    }
+                    else if (w.Tries >= 4 || barNow < 20 * dpi / 96 || barNow > 120 * dpi / 96) w.MissAt = -1;
+                    else if (w.MissAt < 0 || w.Miss != miss) { w.Miss = miss; w.MissAt = now; }
+                    else if (now - w.MissAt >= 150)
+                    {
+                        w.Tries++; w.MissAt = -1;
                         log("page " + miss + " px off, moving to " + off);
                         w.Off = off; w.OffDpi = dpi;
                         EnterFull(w, now, w.Show);
@@ -502,7 +511,7 @@ class Bars
 
     void Reset(Win w)
     {
-        w.Dragged = false; w.Held = false; w.P = 0; w.Goal = 0; w.Show = false; w.Dwell = -1; w.Leave = -1; w.MovedAt = -1; w.VerifyAt = -1;
+        w.Dragged = false; w.Held = false; w.P = 0; w.Goal = 0; w.Show = false; w.Dwell = -1; w.Leave = -1; w.MovedAt = -1; w.VerifyAt = -1; w.MissAt = -1;
     }
 
     // ---------------------------------------------------------------- the bar
@@ -532,14 +541,15 @@ class Bars
         double goal = w.Show ? 1 : 0;
         if (goal != w.Goal && (!down || w.Over))
         {
-            if (goal == 1 && w.P == 0 && !w.Over) CoverUp(w);
+            if (!w.Over) CoverUp(w);
             w.Goal = goal; w.From = w.P; w.AnimAt = clock.Elapsed.TotalMilliseconds;
         }
         if (w.Over)
         {
             // The real window is where the mouse needs it: down while the mouse is on the bar or in its menu, up as soon as
             // the mouse is back on the page. Never while a button is held.
-            if (!down) Under(w, w.Show && (onIt || menu), now);
+            // (Pushing, the page under the mouse is the moved one, so the window stays down for as long as the bar is out.)
+            if (!down) Under(w, w.Cover.Push ? w.Show : w.Show && (onIt || menu), now);
             Place(w, now);
         }
         else if (down) return;
@@ -560,6 +570,8 @@ class Bars
             w.Cover.Bar(w.P);
             // All the way out, and the real window back in its place (Chrome may need a moment): the cover can go.
             if (w.P == 0 && w.Goal == 0 && now >= w.CoverUntil && (r.T == w.Last.T || now - w.MoveAt > 1000)) { w.Last = r; Uncover(w); }
+            // Pushed all the way down and the real window there too: the real thing looks the same.
+            if (w.Cover.Push && w.P == 1 && w.Goal == 1 && r.T == w.Last.T && w.Last.T == w.Work.Top - w.Border) { w.Last = r; Uncover(w); }
             return;
         }
         int y = w.Work.Top - w.Off + (int)Math.Round((w.Off - w.Border) * w.P);
@@ -569,10 +581,10 @@ class Bars
 
     bool CoverUp(Win w)
     {
-        if (!prefs.Over) return false;
         if (w.Cover == null) w.Cover = new Cover(w.H);
         if (!w.Cover.Ready(w.Work, w.Border, w.Off, w.OffDpi)) return false;
-        w.Cover.Open();
+        w.Cover.Push = !prefs.Over;
+        w.Cover.Open(w.P);
         w.Over = true;
         w.PlacedAt = Now;
         return true;
@@ -778,11 +790,8 @@ class Bars
         if (shown) { w.P = 1; w.Goal = 1; w.Show = true; }
         w.VerifyAt = now + 80;
         w.SettleUntil = now + 60;
-        if (prefs.Over)
-        {
-            if (w.Cover == null) w.Cover = new Cover(w.H);
-            w.Cover.Ready(w.Work, w.Border, w.Off, w.OffDpi);
-        }
+        if (w.Cover == null) w.Cover = new Cover(w.H);
+        w.Cover.Ready(w.Work, w.Border, w.Off, w.OffDpi);
         if (w.Over) { w.Cover.Page(w.Work.Height); w.Cover.Bar(w.P); w.CoverUntil = now + 150; }   // Chrome is laying its page out again underneath
         log("max " + w.H + " " + N.S(r) + " bar " + (w.Off - w.Border) + (shown ? " shown" : ""));
     }

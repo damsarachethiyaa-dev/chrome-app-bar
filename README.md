@@ -7,12 +7,12 @@
   ### Hide the top bar of your Chrome apps on Windows
 
   **YouTube, Gmail and every other installed Chrome app, edge to edge.**
-  *Move the mouse to the top edge and the bar slides in over the page. Move away and it's gone.*
+  *Move the mouse to the top edge and the bar slides in. Move away and it's gone.*
 
   <br />
 
   <p>
-    <a href="https://github.com/damsarachethiyaa-dev/chrome-app-bar/releases/latest"><img src="https://img.shields.io/badge/DOWNLOAD-WINDOWS_(V2.0)-0078D4?style=for-the-badge&labelColor=23272e&logo=windows&logoColor=white" alt="DOWNLOAD FOR WINDOWS (V2.0)" /></a>
+    <a href="https://github.com/damsarachethiyaa-dev/chrome-app-bar/releases/latest"><img src="https://img.shields.io/badge/DOWNLOAD-WINDOWS_(V2.2)-0078D4?style=for-the-badge&labelColor=23272e&logo=windows&logoColor=white" alt="DOWNLOAD FOR WINDOWS (V2.2)" /></a>
   </p>
 
   <p>
@@ -30,8 +30,9 @@
 ## What it does
 
 - **Hides the title bar** of every maximised app you added with Chrome's *Install page as app*, including ones you add later.
-- **The page stays still:** the bar slides over it with a soft shadow. You can switch to pushing the page down instead.
+- **Two styles:** the bar slides over the page with a soft shadow, or pushes the page down, moving together with it as one piece.
 - **Stays a real maximised window:** minimise, restore, dragging, the Win key and full-screen video keep working.
+- **Web apps that leave their site:** Chrome's second address bar is hidden too.
 - **Your settings:** slide speed, wait time, and on or off for each app.
 - **Starts when you sign in** and sleeps when nothing is happening.
 
