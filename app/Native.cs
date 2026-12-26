@@ -46,6 +46,10 @@ static class N
     [DllImport("user32")] static extern IntPtr SendMessageTimeout(IntPtr h, int m, IntPtr w, IntPtr l, uint f, uint ms, out IntPtr result);
 
     // screens
+    [DllImport("user32")] static extern IntPtr MonitorFromRect(ref R r, uint f);
+    [DllImport("user32")] public static extern int GetWindowRgnBox(IntPtr h, out R r);
+    [DllImport("user32")] public static extern int SetWindowRgn(IntPtr h, IntPtr rgn, bool redraw);
+    [DllImport("gdi32")] public static extern IntPtr CreateRectRgn(int l, int t, int r, int b);
     [DllImport("user32")] public static extern int GetDpiForWindow(IntPtr h);
     [DllImport("user32")] public static extern int GetSystemMetrics(int i);
     [DllImport("user32")] public static extern int GetSystemMetricsForDpi(int i, int dpi);
@@ -102,6 +106,9 @@ static class N
         var i = new MI(); i.size = Marshal.SizeOf(typeof(MI)); GetMonitorInfo(MonitorFromPoint(p, 2), ref i);
         return Rectangle.FromLTRB(i.work.L, i.work.T, i.work.Rt, i.work.B);
     }
+
+    // There is a screen in this piece of the desktop.
+    public static bool AnyScreen(R r) { return MonitorFromRect(ref r, 0) != IntPtr.Zero; }
 
     // Handles whatever messages are waiting for this thread.
     public static void Pump() { MSG m; while (PeekMessage(out m, IntPtr.Zero, 0, 0, 1)) { TranslateMessage(ref m); DispatchMessage(ref m); } }

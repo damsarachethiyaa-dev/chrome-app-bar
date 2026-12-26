@@ -19,8 +19,8 @@ using Microsoft.Win32;
 [assembly: AssemblyDescription("Auto-hides the top bar in installed Chrome apps")]
 [assembly: AssemblyCompany("Chrome App Bar")]
 [assembly: AssemblyCopyright("Chethiya")]
-[assembly: AssemblyVersion("2.2.0.0")]
-[assembly: AssemblyFileVersion("2.2.0.0")]
+[assembly: AssemblyVersion("2.4.0.0")]
+[assembly: AssemblyFileVersion("2.4.0.0")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 
 class App : ApplicationContext
@@ -71,10 +71,10 @@ class App : ApplicationContext
         bars = new Bars(prefs, Log, testFile, match, delegate { ui.Post(delegate { Quit(); }, null); });
 
         // Windows are put back as they were when this program stops for any reason.
-        SystemEvents.SessionEnding += delegate { bars.ReleaseAll(); };
+        SystemEvents.SessionEnding += delegate { bars.ReleaseAll(60000); };
         SystemEvents.DisplaySettingsChanged += delegate { bars.Wake(); };
-        Application.ThreadException += delegate { bars.ReleaseAll(); };
-        AppDomain.CurrentDomain.UnhandledException += delegate { bars.ReleaseAll(); };
+        Application.ThreadException += delegate(object o, ThreadExceptionEventArgs e) { Log("error " + e.Exception.GetType().Name + ": " + e.Exception.Message); };
+        AppDomain.CurrentDomain.UnhandledException += delegate(object o, UnhandledExceptionEventArgs e) { Log("stopped by " + e.ExceptionObject.GetType().Name); bars.ReleaseAll(60000); };
 
         if (testFile == null)
         {
@@ -177,7 +177,7 @@ static class Program
         bool first;
         using (var m = new Mutex(true, test == null ? "ChromeAppBar" : "ChromeAppBar.Test." + args[2], out first))
         {
-            if (!first) return;
+            if (!first) { if (test == null) Settings(null); return; }   // already running: opened from the Start menu for its settings
             N.SetProcessDpiAwarenessContext(new IntPtr(-4));
             Application.EnableVisualStyles();
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);

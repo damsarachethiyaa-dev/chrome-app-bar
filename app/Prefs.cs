@@ -83,29 +83,44 @@ class ChromeApp
     public static List<ChromeApp> All()
     {
         var list = new List<ChromeApp>();
-        string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Chrome Apps");
-        if (!Directory.Exists(dir)) return list;
-        object shell = null, files = null;
+        object files = null, shell = null;
         try
         {
-            shell = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application"));
             files = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
-            dynamic folder = ((dynamic)shell).NameSpace(dir);
-            foreach (var path in Directory.GetFiles(dir, "*.lnk"))
+            shell = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application"));
+            // The folder is named in Chrome's language ("Chrome Apps", "Chrome-Apps", ...), so every Start menu folder is
+            // looked at, for shortcuts that open an installed app.
+            string programs = Environment.GetFolderPath(Environment.SpecialFolder.Programs);
+            if (!Directory.Exists(programs)) return list;
+            var dirs = new List<string> { programs };
+            dirs.AddRange(Directory.GetDirectories(programs));
+            foreach (var dir in dirs)
             {
                 try
                 {
-                    string id = folder.ParseName(Path.GetFileName(path)).ExtendedProperty("System.AppUserModel.ID") as string;
-                    if (string.IsNullOrEmpty(id)) continue;
-                    var a = new ChromeApp();
-                    a.Name = Path.GetFileNameWithoutExtension(path);
-                    a.Id = id;
-                    string icon = ((dynamic)files).CreateShortcut(path).IconLocation as string ?? "";
-                    int comma = icon.LastIndexOf(',');
-                    a.Icon = comma > 0 ? icon.Substring(0, comma) : icon;
-                    list.Add(a);
+                    dynamic folder = null;
+                    foreach (var path in Directory.GetFiles(dir, "*.lnk"))
+                    {
+                        try
+                        {
+                            dynamic link = ((dynamic)files).CreateShortcut(path);
+                            string args = link.Arguments as string ?? "";
+                            if (args.IndexOf("--app-id=", StringComparison.Ordinal) < 0) continue;
+                            if (folder == null) folder = ((dynamic)shell).NameSpace(dir);
+                            string id = folder.ParseName(Path.GetFileName(path)).ExtendedProperty("System.AppUserModel.ID") as string;
+                            if (string.IsNullOrEmpty(id) || !id.StartsWith("Chrome") || !id.Contains("._crx_") || list.Any(x => x.Id == id)) continue;
+                            var a = new ChromeApp();
+                            a.Name = Path.GetFileNameWithoutExtension(path);
+                            a.Id = id;
+                            string icon = link.IconLocation as string ?? "";
+                            int comma = icon.LastIndexOf(',');
+                            a.Icon = comma > 0 ? icon.Substring(0, comma) : icon;
+                            list.Add(a);
+                        }
+                        catch (Exception ex) { if (!Expected(ex)) throw; }   // one broken shortcut doesn't hide the others
+                    }
                 }
-                catch (Exception ex) { if (!Expected(ex)) throw; }   // one broken shortcut doesn't hide the others
+                catch (Exception ex) { if (!Expected(ex)) throw; }
             }
         }
         catch (Exception ex) { if (!Expected(ex)) throw; }
@@ -128,6 +143,8 @@ class ChromeApp
 static class Startup
 {
     const string Name = "Chrome App Bar";
+    // Task names are shared by everyone on the PC, so each user's task carries their ID. Up to 2.2 it was the plain name.
+    static string TaskName { get { return Name + " " + WindowsIdentity.GetCurrent().User.Value; } }
     static string Link { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup), Name + ".lnk"); } }
 
     public static bool IsOn() { return TaskExists() || File.Exists(Link); }
@@ -154,7 +171,18 @@ static class Startup
 
     public static bool TaskExists()
     {
-        try { return Root().GetTask(Name) != null; }
+        return Has(TaskName) || Mine(Name);
+    }
+
+    static bool Has(string task)
+    {
+        try { return Root().GetTask(task) != null; }
+        catch (Exception ex) { if (!Expected(ex)) throw; return false; }
+    }
+
+    static bool Mine(string task)
+    {
+        try { return ((string)Root().GetTask(task).Xml).Contains(WindowsIdentity.GetCurrent().User.Value); }
         catch (Exception ex) { if (!Expected(ex)) throw; return false; }
     }
 
@@ -179,7 +207,8 @@ static class Startup
                 + "<RestartOnFailure><Interval>PT1M</Interval><Count>3</Count></RestartOnFailure></Settings>"
                 + "<Actions Context=\"Me\"><Exec><Command>" + SecurityElement.Escape("\"" + exe + "\"") + "</Command>"
                 + "<WorkingDirectory>" + SecurityElement.Escape(Path.GetDirectoryName(exe)) + "</WorkingDirectory></Exec></Actions></Task>";
-            Root().RegisterTask(Name, xml, 6, null, null, 3, null);   // create or update, as this user, when signed in
+            Root().RegisterTask(TaskName, xml, 6, null, null, 3, null);   // create or update, as this user, when signed in
+            if (Mine(Name)) Delete(Name);
             return true;
         }
         catch (Exception ex) { if (!Expected(ex)) throw; return false; }
@@ -187,7 +216,13 @@ static class Startup
 
     static void RemoveTask()
     {
-        try { Root().DeleteTask(Name, 0); }
+        Delete(TaskName);
+        if (Mine(Name)) Delete(Name);
+    }
+
+    static void Delete(string task)
+    {
+        try { Root().DeleteTask(task, 0); }
         catch (Exception ex) { if (!Expected(ex)) throw; }   // there was none
     }
 
@@ -209,6 +244,7 @@ static class Startup
             link.Description = "Hides the top bar of installed Chrome apps";
             link.Save();
         }
+        catch (Exception ex) { if (!Expected(ex)) throw; }   // it then just doesn't start by itself; IsOn() tells
         finally { Marshal.FinalReleaseComObject(shell); }
     }
 }

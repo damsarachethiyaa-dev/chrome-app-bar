@@ -22,8 +22,8 @@ using Microsoft.Win32;
 [assembly: AssemblyDescription("Installs Chrome App Bar")]
 [assembly: AssemblyCompany("Chrome App Bar")]
 [assembly: AssemblyCopyright("Chethiya")]
-[assembly: AssemblyVersion("2.2.0.0")]
-[assembly: AssemblyFileVersion("2.2.0.0")]
+[assembly: AssemblyVersion("2.4.0.0")]
+[assembly: AssemblyFileVersion("2.4.0.0")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 
 namespace ChromeAppBarSetup
@@ -68,29 +68,57 @@ namespace ChromeAppBarSetup
             }
             catch (WaitHandleCannotBeOpenedException) { }
             catch (UnauthorizedAccessException) { }
+            int session;
+            using (var me = Process.GetCurrentProcess()) session = me.SessionId;
             foreach (var name in new[] { Name, "ChromeAppBar", "YouTubeAutoHide" })
                 foreach (var p in Process.GetProcessesByName(name))
                     using (p)
                     {
-                        try { if (!p.WaitForExit(4000)) { p.Kill(); p.WaitForExit(3000); } }
+                        try
+                        {
+                            if (p.SessionId != session) continue;          // another user's, signed in at the same time
+                            if (p.WaitForExit(2000)) continue;
+                            p.CloseMainWindow();                           // the settings window
+                            if (!p.WaitForExit(2000)) { p.Kill(); p.WaitForExit(3000); }
+                        }
                         catch (InvalidOperationException) { }      // already gone
                         catch (System.ComponentModel.Win32Exception) { }
                     }
         }
 
+        // Writes a file, trying again for a moment while Windows or a virus scanner still holds the old one.
+        static void Put(Stream from, string to)
+        {
+            for (int i = 0; ; i++)
+            {
+                try { using (var file = File.Create(to)) { from.Position = 0; from.CopyTo(file); } return; }
+                catch (IOException) { if (i >= 10) throw; }
+                catch (UnauthorizedAccessException) { if (i >= 10) throw; }
+                Thread.Sleep(300);
+            }
+        }
+
+        // Null if this PC can run it. It needs Windows 10 (1703 or later) or 11.
+        public static string Unsupported()
+        {
+            var v = Environment.OSVersion.Version;
+            return v.Major >= 10 && v.Build >= 15063 ? null : "Chrome App Bar needs Windows 10 (version 1703 or later) or Windows 11.";
+        }
+
         public static void Run(bool startWithWindows, Action<string> say)
         {
+            var no = Unsupported();
+            if (no != null) throw new InvalidOperationException(no);
             say("Closing Chrome App Bar…");
             CloseApp();
 
             say("Copying files…");
             Directory.CreateDirectory(Folder);
             using (var packed = Assembly.GetExecutingAssembly().GetManifestResourceStream("app.exe"))
-            using (var file = File.Create(AppExe))
-                packed.CopyTo(file);
+                Put(packed, AppExe);
             var self = Assembly.GetExecutingAssembly().Location;
             if (!string.Equals(Path.GetFullPath(self), Path.GetFullPath(Uninstaller), StringComparison.OrdinalIgnoreCase))
-                File.Copy(self, Uninstaller, true);
+                using (var me = File.OpenRead(self)) Put(me, Uninstaller);
 
             say("Adding shortcuts…");
             Shortcut(StartMenuLink);
@@ -265,8 +293,8 @@ namespace ChromeAppBarSetup
       <TextBlock x:Name='Status' Margin='2,20,0,0' FontSize='12.5' Foreground='#BBBBBB' TextWrapping='Wrap' MinHeight='18'/>
       <DockPanel Margin='0,18,0,0'>
         <Button x:Name='Other' DockPanel.Dock='Left' Style='{StaticResource Quiet}' Padding='0'/>
-        <Button x:Name='Go' DockPanel.Dock='Right' Style='{StaticResource Main}'/>
-        <Button x:Name='Cancel' DockPanel.Dock='Right' Style='{StaticResource Quiet}' Margin='0,0,8,0' Content='Cancel'/>
+        <Button x:Name='Go' DockPanel.Dock='Right' Style='{StaticResource Main}' IsDefault='True'/>
+        <Button x:Name='Cancel' DockPanel.Dock='Right' Style='{StaticResource Quiet}' Margin='0,0,8,0' Content='Cancel' IsCancel='True'/>
         <Border/>
       </DockPanel>
     </StackPanel>
@@ -319,6 +347,8 @@ namespace ChromeAppBarSetup
             other.Content = installed == null ? "" : "Uninstall";
             other.Visibility = installed == null ? Visibility.Collapsed : Visibility.Visible;
             status.Text = installed == null ? "Installs for you only, in " + Install.Folder + ". No admin needed." : "";
+            var no = Install.Unsupported();
+            if (no != null) { status.Text = no; go.IsEnabled = false; }
         }
 
         void ShowRemove()
@@ -361,14 +391,10 @@ namespace ChromeAppBarSetup
             try
             {
                 Install.Run(startup.IsChecked == true, Say);
-                Finish("Installed and running. Its icon is by the taskbar clock: click it for the settings.");
+                Finish("Installed and running. Its icon is by the taskbar clock: click it for the settings."
+                    + (ChromeApp.All().Count > 0 ? "" : " No Chrome apps yet: in Chrome, install a page as an app."));
             }
-            catch (Exception ex)
-            {
-                if (!(ex is IOException || ex is UnauthorizedAccessException || ex is System.Security.SecurityException
-                      || ex is System.ComponentModel.Win32Exception)) throw;
-                Finish("Couldn't finish: " + ex.Message);
-            }
+            catch (Exception ex) { Finish("Couldn't finish: " + ex.Message); }
         }
 
         void DoRemove()
@@ -384,11 +410,7 @@ namespace ChromeAppBarSetup
                     if (!args.Contains("/cleanup")) Install.RemoveFromTemp(new[] { "/uninstall", "/silent" });
                 };
             }
-            catch (Exception ex)
-            {
-                if (!(ex is IOException || ex is UnauthorizedAccessException || ex is System.Security.SecurityException)) throw;
-                Finish("Couldn't finish: " + ex.Message);
-            }
+            catch (Exception ex) { Finish("Couldn't finish: " + ex.Message); }
         }
     }
 
@@ -402,16 +424,20 @@ namespace ChromeAppBarSetup
             var cleanup = args.Contains("/cleanup", StringComparer.OrdinalIgnoreCase);
 
             if (cleanup) { Install.FinishCleanup(); return 0; }   // the temporary copy: wait for the folder to free up
-            if (uninstall && silent)
-            {
-                Install.Remove(s => { });
-                Install.RemoveFromTemp(new[] { "/uninstall", "/silent" });
-                return 0;
-            }
             if (silent)
             {
-                Install.Run(Install.StartsWithWindows, s => { });
-                return 0;
+                // no window to show an error in: the exit code says it failed
+                try
+                {
+                    if (uninstall)
+                    {
+                        Install.Remove(s => { });
+                        Install.RemoveFromTemp(new[] { "/uninstall", "/silent" });
+                    }
+                    else Install.Run(Install.StartsWithWindows, s => { });
+                    return 0;
+                }
+                catch (Exception) { return 1; }
             }
             new SetupWindow(uninstall).Show();
             return 0;

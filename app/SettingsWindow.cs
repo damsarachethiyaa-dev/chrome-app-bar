@@ -74,6 +74,7 @@ class SettingsWindow
       <Setter Property='CornerRadius' Value='12'/><Setter Property='Padding' Value='16,13'/><Setter Property='Margin' Value='0,10,0,0'/></Style>
     <Style x:Key='Note' TargetType='TextBlock'><Setter Property='Foreground' Value='#9A9A9A'/><Setter Property='FontSize' Value='12'/><Setter Property='TextWrapping' Value='Wrap'/></Style>
   </Window.Resources>
+  <ScrollViewer x:Name='Whole' VerticalScrollBarVisibility='Auto' Focusable='False'>
   <StackPanel x:Name='Body' Margin='20,16,20,18'>
     <Border x:Name='Stage' Height='138' CornerRadius='12' BorderBrush='#2A2A2A' BorderThickness='1' Background='#000000'>
       <Grid x:Name='Scene' Background='Transparent'>
@@ -114,6 +115,7 @@ class SettingsWindow
     <Border Style='{StaticResource Card}'><CheckBox x:Name='Start' Content='Start when I sign in'/></Border>
     <TextBlock x:Name='Foot' Style='{StaticResource Note}' Margin='2,12,0,0'/>
   </StackPanel>
+  </ScrollViewer>
 </Window>";
 
     readonly Window window;
@@ -133,6 +135,7 @@ class SettingsWindow
     SettingsWindow()
     {
         window = (Window)XamlReader.Parse(Xaml);
+        window.MaxHeight = SystemParameters.WorkArea.Height;     // small screens and large text: it scrolls
         hide = Find<CheckBox>("Hide"); start = Find<CheckBox>("Start"); over = Find<RadioButton>("Over"); push = Find<RadioButton>("Push");
         slide = Find<Slider>("Slide"); wait = Find<Slider>("Wait"); slideText = Find<TextBlock>("SlideText"); waitText = Find<TextBlock>("WaitText"); foot = Find<TextBlock>("Foot");
         pageY = Find<TranslateTransform>("PageY"); barY = Find<TranslateTransform>("BarY"); scene = Find<FrameworkElement>("Scene"); miniBar = Find<FrameworkElement>("MiniBar");
@@ -157,7 +160,8 @@ class SettingsWindow
         wait.ValueChanged += delegate { prefs.WaitMs = (int)wait.Value; Changed(false); };
         start.Click += delegate
         {
-            Startup.Set(start.IsChecked == true, System.Reflection.Assembly.GetExecutingAssembly().Location);
+            try { Startup.Set(start.IsChecked == true, System.Reflection.Assembly.GetExecutingAssembly().Location); }
+            catch (Exception ex) { foot.Text = "Couldn't change that: " + ex.Message; }
             start.IsChecked = Startup.IsOn();
         };
         scene.MouseMove += delegate(object o, MouseEventArgs e)
@@ -172,6 +176,8 @@ class SettingsWindow
             int yes = 1;
             DwmSetWindowAttribute(new WindowInteropHelper(window).Handle, 20, ref yes, 4);   // dark title bar
         };
+        // The icon's menu can switch it on and off too.
+        window.Activated += delegate { if (saving.IsEnabled) return; prefs.Enabled = Prefs.Load(Prefs.File1).Enabled; hide.IsChecked = prefs.Enabled; };
         window.PreviewKeyDown += delegate(object o, KeyEventArgs e) { if (e.Key == Key.Escape) window.Close(); };
         window.Closing += delegate { if (saving.IsEnabled) { saving.Stop(); Save(); } };
         window.Loaded += delegate { if (SystemParameters.ClientAreaAnimation) Find<FrameworkElement>("Body").BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220))); };
@@ -197,9 +203,7 @@ class SettingsWindow
                     i.Source = best;
                     row.Children.Add(i);
                 }
-                catch (IOException) { }
-                catch (NotSupportedException) { }
-                catch (FileFormatException) { }
+                catch (Exception) { }                 // an icon that can't be read: the name is enough
             }
             row.Children.Add(new TextBlock { Text = a.Name, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
             var box = new CheckBox { Content = row, IsChecked = !prefs.Off.Contains(a.Id), Margin = new Thickness(0, 7, 4, 7) };
@@ -269,7 +273,7 @@ class SettingsWindow
         t.Tick += delegate
         {
             t.Stop();
-            var c = (FrameworkElement)window.Content;
+            var c = Find<FrameworkElement>("Body");
             var v = new DrawingVisual();
             double w = window.ActualWidth, h = c.ActualHeight + 34;
             using (var d = v.RenderOpen()) { d.DrawRectangle(window.Background, null, new Rect(0, 0, w, h)); d.DrawRectangle(new VisualBrush(c) { Stretch = Stretch.None }, null, new Rect(20, 16, c.ActualWidth, c.ActualHeight)); }

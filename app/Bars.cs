@@ -52,6 +52,11 @@ class Win
     public Cover Cover;
     public bool Over;           // the cover is up: the bar slides over a still copy of the page
     public long CoverUntil, MoveAt, PlacedAt;
+    public bool NoBar;          // the app shows no title bar of its own: nothing to hide
+    public long QuietUntil = -1, WorkAt = -1;   // Windows' animations are off until then; its screen's size differs since then
+    public int TooFar;          // a shift this far was refused
+    public bool Above;          // another screen lies where the hidden bar would be
+    public bool Clipped;        // so that part of the window is cut off for now
 }
 
 class Bars
@@ -81,7 +86,7 @@ class Bars
     Sink sink;
     volatile bool quitting;
     bool listening, look, fake;                    // look: windows in front may have changed. fake: a test moves the mouse
-    long nextScan, awakeUntil, movedAt, erroredAt = -100000;
+    long pausedUntil, nextScan, awakeUntil, movedAt, erroredAt = -100000;
     N.PT lastCur;
     int quickFrames;
 
@@ -99,7 +104,7 @@ class Bars
     public Bars(Prefs prefs, Action<string> log, string testFile, string match, Action quitTest)
     {
         this.prefs = prefs; this.log = log; this.testFile = testFile; this.quitTest = quitTest;
-        appId = match ?? "Chrome._crx_";           // every installed Chrome app
+        appId = match;                             // no test: every installed Chrome app
         changed = OnChange;
         thread = new Thread(Work);
         thread.IsBackground = true;
@@ -206,7 +211,8 @@ class Bars
     public void Wake() { var s = sink; if (s != null) N.PostMessage(s.Handle, 0x8000, IntPtr.Zero, IntPtr.Zero); }
 
     // Gives every window back its normal Chrome look and state.
-    public void ReleaseAll() { Do(delegate { foreach (var w in wins.Values) Release(w); wins.Clear(); }); }
+    // pauseMs: how long to leave them alone after that (Windows is shutting down: Chrome saves their places now).
+    public void ReleaseAll(int pauseMs) { Do(delegate { pausedUntil = Now + pauseMs; foreach (var w in wins.Values) Release(w); wins.Clear(); }); }
 
     public void Stop() { Do(delegate { foreach (var w in wins.Values) Release(w); wins.Clear(); Listen(false); quitting = true; }); }
 
@@ -237,6 +243,8 @@ class Bars
                 {
                     var w = new Win(); w.H = h; w.Id = id; w.Zoomed = N.IsZoomed(h);
                     w.Thread = N.GetWindowThreadProcessId(h, out w.Process);
+                    N.R cut;
+                    if (w.Zoomed && N.GetWindowRgnBox(h, out cut) != 0) N.SetWindowRgn(h, IntPtr.Zero, true);   // left by a copy of this program that was killed
                     wins[h] = w;
                     Follow(w.Process);
                     Awake(1000);
@@ -260,7 +268,8 @@ class Bars
         long now = Now, seen;
         if (notApps.TryGetValue(h, out seen) && now - seen > 3000) return null;
         string id = N.Aumid(h);
-        bool yes = testFile == null ? id.StartsWith(appId) : id.Contains(appId);
+        // "Chrome._crx_..." for installed apps; Beta and Dev builds have their own first word.
+        bool yes = testFile == null ? id.StartsWith("Chrome") && id.Contains("._crx_") : id.Contains(appId);
         if (yes && !prefs.Off.Contains(id)) { notApps.Remove(h); return id; }
         if (yes) notApps[h] = now - 10000;
         else if (!notApps.ContainsKey(h)) notApps[h] = now;
@@ -293,7 +302,7 @@ class Bars
         N.PT cur; bool down, win;
         if (!Input(out cur, out down, out win)) return Pace.Soon;
         if (cur.X != lastCur.X || cur.Y != lastCur.Y) { lastCur = cur; movedAt = now; Awake(300); }
-        if (!prefs.Enabled) return testFile == null ? Pace.Asleep : Pace.Soon;
+        if (!prefs.Enabled || now < pausedUntil) return testFile == null ? Pace.Asleep : Pace.Soon;
         if (now >= nextScan) { Scan(); nextScan = now + 400; }
 
         IntPtr front = N.GetForegroundWindow();
@@ -304,6 +313,7 @@ class Bars
             if (!N.IsWindow(w.H)) { if (dead == null) dead = new List<Win>(); dead.Add(w); continue; }
             var p = Look(w, cur, down, win, front, now);
             if (p > pace) pace = p;
+            if (w.Above || w.Clipped) Clip(w, StillHidden(w, now));
         }
         look = false;
         if (dead != null) foreach (var w in dead) { if (w.Cover != null) w.Cover.Dispose(); wins.Remove(w.H); }
@@ -318,6 +328,7 @@ class Bars
             return Pace.Asleep;
         }
         if (w.Iconic) { w.Iconic = false; w.FromMin = true; w.CheckedAt = -100000; }
+        if (w.QuietUntil >= 0 && now >= w.QuietUntil) { w.QuietUntil = -1; N.Animate(w.H, true); }
         if (!N.IsWindowVisible(w.H)) { Uncover(w); return Pace.Asleep; }
         if (now < w.SettleUntil) return Pace.Soon;
 
@@ -342,8 +353,8 @@ class Bars
         }
 
         if (w.P != w.Goal || w.Dwell >= 0 || (w.Held && w.Over) || (close && (now - movedAt < 250 || fake))) return Pace.Frame;
-        if (w.Show || w.Over || w.Held || w.MaxAt >= 0 || w.VerifyAt >= 0 || w.Redo || w.FromMin || w.Leave >= 0 || w.MovedAt >= 0 || w.MissAt >= 0 || w.WasDown
-            || now < w.SettleUntil || (w.GaveUp && zoomed && w.Refused <= 5) || (w.Mode == Mode.Max && front == w.H)) return Pace.Soon;
+        if ((w.Above && !w.Clipped && w.Mode == Mode.Max && now < w.SettleUntil + 400) || w.Show || w.Over || w.Held || w.MaxAt >= 0 || w.VerifyAt >= 0 || w.Redo || w.FromMin || w.Leave >= 0 || w.MovedAt >= 0 || w.MissAt >= 0 || w.WasDown
+            || now < w.SettleUntil || w.QuietUntil >= 0 || w.WorkAt >= 0 || (w.GaveUp && !w.NoBar && zoomed && w.Refused <= 5) || (w.Mode == Mode.Max && front == w.H)) return Pace.Soon;
         return Pace.Asleep;
     }
 
@@ -355,12 +366,20 @@ class Bars
         return r.T == w.Work.Top - w.Off || r.T == w.Work.Top - w.Border;
     }
 
+    // The usable part and the whole of its screen. (A test can make the usable part shorter.)
+    void Screen(Win w, out Rectangle work, out Rectangle full)
+    {
+        N.ScreenOf(w.H, out work, out full);
+        if (testFile != null && File.Exists(testFile + ".short")) work.Height -= 48;
+    }
+
     // ---------------------------------------------------------------- one window, one full check
 
     void Step(Win w, N.PT cur, N.R r, bool zoomed, bool down, bool win, IntPtr front, long now)
     {
         Rectangle work, full;
-        N.ScreenOf(w.H, out work, out full);
+        Screen(w, out work, out full);
+        if (work.Width <= 0) return;               // its screen has just gone
         bool fromMin = w.FromMin, first = down && !w.WasDown;
         w.WasDown = down;
 
@@ -370,6 +389,7 @@ class Bars
         {
             if (!w.Full) { w.Full = true; log("full screen " + w.H + " from " + w.Mode); }
             Uncover(w);
+            Clip(w, false);
             if (w.Held) { w.Held = false; N.Animate(w.H, true); }
             w.MovedAt = -1; w.P = 0; w.Goal = 0; w.Show = false; w.Dwell = -1; w.Leave = -1;
             return;
@@ -446,6 +466,15 @@ class Bars
                     return;
                 }
                 w.MovedAt = -1;
+                // The taskbar grew, shrank or moved, or the screen changed, and Windows left the window as it was.
+                if (work == w.Work) w.WorkAt = -1;
+                else if (w.WorkAt < 0) w.WorkAt = now;
+                else if (now - w.WorkAt >= 400 && !down && w.P == w.Goal)
+                {
+                    log("screen changed " + w.Work + " => " + work);
+                    EnterFull(w, now, w.Show);
+                    return;
+                }
                 // The page should start exactly at the screen edge. It doesn't if the bar was measured wrong, or when Chrome
                 // puts a second bar under the title bar (an app showing another address), or takes it away again. Both
                 // bars are then hidden and come in together. Looked at all the time, and acted on once it has held still.
@@ -458,8 +487,19 @@ class Bars
                         w.Tries = 0; w.MissAt = -1;
                         if (barNow <= 46 * dpi / 96) barByDpi[dpi] = barNow;    // the title bar alone
                     }
-                    else if (w.Tries >= 4 || barNow < 20 * dpi / 96 || barNow > 120 * dpi / 96) w.MissAt = -1;
+                    else if (barNow >= 8 * dpi / 96 && (w.Tries >= 4 || (w.TooFar > 0 && off >= w.TooFar) || barNow < 20 * dpi / 96 || barNow > 120 * dpi / 96)) w.MissAt = -1;
                     else if (w.MissAt < 0 || w.Miss != miss) { w.Miss = miss; w.MissAt = now; }
+                    else if (barNow < 8 * dpi / 96)
+                    {
+                        // The app took its title bar away itself: give the window back. (Not at once: the bar is also gone
+                        // for a moment while Chrome goes to full screen.)
+                        if (now - w.MissAt < 700) break;
+                        log("no title bar " + w.H);
+                        Release(w);
+                        w.Mode = Mode.Small; w.GaveUp = true; w.NoBar = true; w.Refused = 0; w.GaveUpAt = now;
+                        Reset(w);
+                        return;
+                    }
                     else if (now - w.MissAt >= 150)
                     {
                         w.Tries++; w.MissAt = -1;
@@ -472,7 +512,7 @@ class Bars
                 break;
 
             default:   // New or Small
-                if (!zoomed) { w.GaveUp = false; w.Refused = 0; w.MaxAt = -1; }
+                if (!zoomed) { w.GaveUp = false; w.NoBar = false; w.Refused = 0; w.MaxAt = -1; }
                 if (zoomed)
                 {
                     if (down || (w.GaveUp && (w.Refused > 5 || now - w.GaveUpAt < 1500))) return;
@@ -482,6 +522,14 @@ class Bars
                     if (w.Mode == Mode.Small && now - w.MaxAt < WindowsMs) return;
                     w.MaxAt = -1;
                     w.Tries = 0;
+                    // No title bar to hide (the app draws its own, "window controls overlay"): the page starts at the top.
+                    // Measured from the window's own top: one left shifted by a copy that was killed has its bar off screen.
+                    if (top - r.T - BorderFor(N.GetDpiForWindow(w.H)) < 8 * N.GetDpiForWindow(w.H) / 96)
+                    {
+                        if (!w.NoBar) log("no title bar " + w.H);
+                        w.GaveUp = true; w.NoBar = true; w.Refused = 0; w.GaveUpAt = now;
+                        return;
+                    }
                     // Now it's truly maximised and still: its frame and bar can be measured exactly.
                     int dpiNow = N.GetDpiForWindow(w.H), border = work.Left - r.L, height = top - work.Top;
                     if (border > 0 && border <= 24 && r.T == work.Top - border) borderByDpi[dpiNow] = border;
@@ -579,8 +627,29 @@ class Bars
         w.Last = r;
     }
 
+    // Hidden, the bar sits above the screen edge. With another screen there it would show on that one, so it is cut off
+    // the window; the cut is taken away whenever the bar itself is wanted.
+    void Clip(Win w, bool on)
+    {
+        if (w.Clipped == on) return;
+        N.R r; N.GetWindowRect(w.H, out r);
+        IntPtr rgn = on ? N.CreateRectRgn(0, w.Off, r.Rt - r.L, r.B - r.T) : IntPtr.Zero;
+        if (N.SetWindowRgn(w.H, rgn, true) != 0) w.Clipped = on;      // Windows owns the region from here on
+        else if (on) N.DeleteObject(rgn);
+    }
+
+    // Maximised, its bar hidden and nothing going on. (The cut is only made then: Chrome and Windows are thrown off by
+    // one that's there while the window changes.)
+    bool StillHidden(Win w, long now)
+    {
+        if (!w.Above || w.Mode != Mode.Max || w.Over || w.Held || w.Full || w.Iconic || w.P != 0 || w.Goal != 0 || w.VerifyAt >= 0 || now < w.SettleUntil + 300) return false;
+        N.R r; N.GetWindowRect(w.H, out r);
+        return N.IsZoomed(w.H) && N.Same(r, w.Last) && r.T == w.Work.Top - w.Off;
+    }
+
     bool CoverUp(Win w)
     {
+        Clip(w, false);
         if (w.Cover == null) w.Cover = new Cover(w.H);
         if (!w.Cover.Ready(w.Work, w.Border, w.Off, w.OffDpi)) return false;
         w.Cover.Push = !prefs.Over;
@@ -671,6 +740,7 @@ class Bars
     void Minimised(Win w)
     {
         Uncover(w);
+        Clip(w, false);
         w.P = 0; w.Goal = 0; w.Show = false; w.Dwell = -1; w.Leave = -1;
         if (w.Held) { w.Held = false; N.Animate(w.H, true); }
         if (w.Mode != Mode.Max) return;
@@ -686,7 +756,7 @@ class Bars
 
     // Makes Chrome lay itself out again, as maximised once the style bit is set. Its frame then matches a truly
     // maximised window exactly, including the frame's width of empty rows above the bar.
-    static void Refresh(Win w) { N.SetWindowPos(w.H, IntPtr.Zero, 0, 0, 0, 0, 0x0037); }
+    static void Refresh(Win w) { N.SetWindowPos(w.H, IntPtr.Zero, 0, 0, 0, 0, 0x0437); }
 
     int BorderFor(int dpi)
     {
@@ -718,7 +788,9 @@ class Bars
     // Makes it a truly maximised window again, for Windows to drag, snap or restore.
     void HandBack(Win w, bool byKey, long now)
     {
+        w.QuietUntil = -1;
         Flush(w);
+        Clip(w, false);
         if (byKey && !w.Over) CoverUp(w);                                // nothing is seen to move while the Win key is down
         if (w.Over) w.Cover.Page(w.Work.Height - (w.Off - w.Border));    // truly maximised, the page is that much shorter
         N.Animate(w.H, false);
@@ -739,7 +811,8 @@ class Bars
     void EnterFull(Win w, long now, bool shown)
     {
         Rectangle work, full;
-        N.ScreenOf(w.H, out work, out full);
+        Screen(w, out work, out full);
+        if (work.Width <= 0) return;
         int dpi = N.GetDpiForWindow(w.H);
         if (work != w.Work) Uncover(w);
         Flush(w);
@@ -751,12 +824,19 @@ class Bars
             w.OffDpi = 0;
         }
         w.Orig.normal = OnScreen(w.Orig.normal, work);
+        Clip(w, false);                        // the window may change size
         w.Work = work;
         w.Border = BorderFor(dpi);
         if (w.OffDpi != dpi) { w.Off = BarFor(dpi) + w.Border; w.OffDpi = dpi; }
+        w.Above = work.Top - w.Off < full.Top
+            && N.AnyScreen(new N.R(full.Left, full.Top - (w.Off - (work.Top - full.Top)), full.Right, full.Top));
+        if (testFile != null && File.Exists(testFile + ".above")) w.Above = true;
 
         // Make it a normal window at the shifted spot, then set the maximised style bit by hand and let Chrome
         // lay itself out.
+        // Windows would animate the change, which shows as a quarter second of wobble in the page and its copy.
+        N.Animate(w.H, false);
+        w.QuietUntil = now + 70;
         var target = HiddenRect(w);
         if (shown) { target.T += w.Off - w.Border; target.B += w.Off - w.Border; }
         N.MaxFlag(w.H, false);
@@ -765,7 +845,9 @@ class Bars
         q.show = N.GetForegroundWindow() == w.H ? 1 : 4;
         q.normal = ToWorkspace(target);
         N.SetWindowPlacement(w.H, ref q);
-        N.SetWindowPos(w.H, IntPtr.Zero, target.L, target.T, target.Rt - target.L, target.B - target.T, SizeFlags);
+        // NOSENDCHANGING: a window as tall as a whole portrait screen, plus its hidden bars, is taller than Windows
+        // would otherwise allow.
+        N.SetWindowPos(w.H, IntPtr.Zero, target.L, target.T, target.Rt - target.L, target.B - target.T, SizeFlags | 0x0400);
         N.MaxFlag(w.H, true);
         Refresh(w);
 
@@ -774,6 +856,7 @@ class Bars
         {
             // A plain maximised window with its bar is better than fighting over it.
             log("shift refused: " + N.S(r) + ", wanted " + N.S(target));
+            if (w.Off > BarFor(dpi) + w.Border) w.TooFar = w.Off;   // these bars stay in view from now on
             Uncover(w);
             N.MaxFlag(w.H, false);
             N.MaxBox(w.H, true);
@@ -784,7 +867,7 @@ class Bars
             return;
         }
         w.Last = r;
-        w.GaveUp = false; w.Refused = 0;
+        w.GaveUp = false; w.NoBar = false; w.Refused = 0; w.WorkAt = -1;
         w.Mode = Mode.Max;
         Reset(w);
         if (shown) { w.P = 1; w.Goal = 1; w.Show = true; }
@@ -799,6 +882,8 @@ class Bars
     // Back to its own smaller size: from the restore button or a drag.
     void GoSmall(Win w, N.PT c, long now)
     {
+        Clip(w, false);
+        w.QuietUntil = -1;
         N.MaxFlag(w.H, false);
         N.MaxBox(w.H, true);
         var p = w.Orig;
@@ -834,6 +919,8 @@ class Bars
     // Gives a window back its normal Chrome look and state.
     void Release(Win w)
     {
+        if (N.IsWindow(w.H)) { Clip(w, false); if (w.QuietUntil >= 0) N.Animate(w.H, true); }
+        w.QuietUntil = -1;
         if (N.IsWindow(w.H) && w.Mode == Mode.Max)
         {
             Flush(w);
