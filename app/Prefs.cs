@@ -16,17 +16,21 @@ class Prefs
 
     public bool Enabled = true;          // hide the bar at all
     public bool Over = true;             // it slides over the page; off: it pushes the page down
-    public int SlideMs = 240;            // how long it takes to slide in (out is a little quicker)
+    public int SlideMs = 360;            // how long it takes to slide in (out is a little quicker)
     public int WaitMs = 10;              // how long the mouse rests at the edge before it comes
     public readonly HashSet<string> Off = new HashSet<string>(StringComparer.Ordinal);   // apps that keep their bar (their IDs)
 
     public const int MinSlide = 80, MaxSlide = 600, MaxWait = 500;
 
+    // How a slide moves, from 0 to 1: it sets off gently, is quickest a little before halfway and settles softly.
+    public static double Ease(double t) { return 0.5 - 0.5 * Math.Cos(Math.PI * (1 - Math.Pow(1 - t, 1.35))); }
+
     public static string DataFolder
     {
         get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Chrome App Bar"); }
     }
-    public static string File1 { get { return Path.Combine(DataFolder, "settings.txt"); } }
+    public static string TestFile = null;       // a test's own settings
+    public static string File1 { get { return TestFile ?? Path.Combine(DataFolder, "settings.txt"); } }
 
     public static Prefs Load(string path)
     {
@@ -51,6 +55,11 @@ class Prefs
         return p;
     }
 
+    public bool Same(Prefs o)
+    {
+        return Enabled == o.Enabled && Over == o.Over && SlideMs == o.SlideMs && WaitMs == o.WaitMs && Off.SetEquals(o.Off);
+    }
+
     public void Save(string path)
     {
         var s = new StringBuilder();
@@ -68,6 +77,7 @@ class Prefs
     // Tells the running program that the settings changed.
     public static void Announce()
     {
+        if (TestFile != null) return;
         try { using (var e = EventWaitHandle.OpenExisting(ChangedEvent)) e.Set(); }
         catch (WaitHandleCannotBeOpenedException) { }
         catch (UnauthorizedAccessException) { }

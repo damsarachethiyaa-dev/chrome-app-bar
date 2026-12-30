@@ -161,7 +161,7 @@ class Cover : NativeWindow
     bool InFront(IntPtr h)
     {
         if (!N.IsWindowVisible(h) || N.IsIconic(h) || (N.ExStyle(h) & 0x20) != 0) return false;   // click-through overlays don't count
-        N.R r; N.GetWindowRect(h, out r);
+        N.R r = N.Seen(h);
         return r.L < at.Right && r.Rt > at.Left && r.T < at.Bottom && r.B > at.Top && r.Rt > r.L && r.B > r.T && !N.Cloaked(h);
     }
 

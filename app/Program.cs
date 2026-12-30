@@ -2,6 +2,7 @@
 // Move the mouse to the top edge and the bar slides in over the page; move away and it slides out.
 //   (no arguments)  the program itself, with its icon by the clock
 //   --settings      the settings window
+//   --settings-test <settings file>   the same with settings of its own, for tests
 //   --test <mouse file> <part of an app ID> [settings file]   a separate copy for tests; the file says where the mouse is
 // Build: build.ps1 (the C# compiler that ships with Windows).
 using System;
@@ -19,8 +20,8 @@ using Microsoft.Win32;
 [assembly: AssemblyDescription("Auto-hides the top bar in installed Chrome apps")]
 [assembly: AssemblyCompany("Chrome App Bar")]
 [assembly: AssemblyCopyright("Chethiya")]
-[assembly: AssemblyVersion("2.5.0.0")]
-[assembly: AssemblyFileVersion("2.5.0.0")]
+[assembly: AssemblyVersion("2.7.0.0")]
+[assembly: AssemblyFileVersion("2.7.0.0")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 
 class App : ApplicationContext
@@ -190,6 +191,7 @@ static class Program
     [STAThread]
     static void Main(string[] args)
     {
+        if (args.Length == 2 && args[0] == "--settings-test") { Prefs.TestFile = args[1]; Settings(null); return; }
         if (args.Length > 0 && args[0] == "--settings") { Settings(args.Length > 1 ? args[1] : null); return; }
         string test = args.Length >= 3 && args[0] == "--test" ? args[1] : null;
         bool first;

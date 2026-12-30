@@ -630,7 +630,7 @@ class Bars
             if (late > 0) { w.AnimAt += late; w.LateMs += (int)late; }
             w.DrawnAt = at; w.Drawn++;
             double t = (at - w.AnimAt) / (full * Math.Max(0.4, Math.Abs(w.Goal - w.From)));
-            w.P = t >= 1 ? w.Goal : w.From + (w.Goal - w.From) * (1 - Math.Pow(1 - t, 1.7));   // quick start, soft landing, no crawl over the last pixel
+            w.P = t >= 1 ? w.Goal : w.From + (w.Goal - w.From) * Prefs.Ease(t);
             if (w.P == w.Goal) Judge(w);
         }
         if (w.Over)

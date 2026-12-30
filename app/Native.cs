@@ -75,6 +75,7 @@ static class N
     [DllImport("dwmapi")] public static extern int DwmFlush();
     [DllImport("dwmapi")] public static extern int DwmSetWindowAttribute(IntPtr h, int a, ref int v, int s);
     [DllImport("dwmapi")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out int v, int s);
+    [DllImport("dwmapi")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out R v, int s);
     [DllImport("dwmapi")] public static extern int DwmRegisterThumbnail(IntPtr dst, IntPtr src, out IntPtr id);
     [DllImport("dwmapi")] public static extern int DwmUnregisterThumbnail(IntPtr id);
     [DllImport("dwmapi")] public static extern int DwmUpdateThumbnailProperties(IntPtr id, ref TP p);
@@ -99,6 +100,20 @@ static class N
     public static string Class(IntPtr h) { var s = new StringBuilder(128); GetClassName(h, s, 128); return s.ToString(); }
     public static long ExStyle(IntPtr h) { return GetLong(h, -20).ToInt64(); }
     public static bool Cloaked(IntPtr h) { int v; return DwmGetWindowAttribute(h, 14, out v, 4) == 0 && v != 0; }
+
+    // The part of a window that can be seen. Its rectangle has an invisible edge of some 8 pixels, and a maximised window's
+    // edge lies on the screen next to it: taken for real, it looks as if something lay in front of the app there.
+    public static R Seen(IntPtr h)
+    {
+        R r;
+        if (DwmGetWindowAttribute(h, 9, out r, 16) != 0) GetWindowRect(h, out r);
+        if (IsZoomed(h))
+        {
+            Rectangle work, full; ScreenOf(h, out work, out full);
+            r.L = Math.Max(r.L, full.Left); r.T = Math.Max(r.T, full.Top); r.Rt = Math.Min(r.Rt, full.Right); r.B = Math.Min(r.B, full.Bottom);
+        }
+        return r;
+    }
 
     // The usable part and the whole of the screen a window is on (or of the main screen).
     public static void ScreenOf(IntPtr h, out Rectangle work, out Rectangle full)
