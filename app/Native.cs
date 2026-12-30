@@ -85,6 +85,12 @@ static class N
     [DllImport("gdi32")] public static extern bool DeleteObject(IntPtr o);
     [DllImport("gdi32")] public static extern bool DeleteDC(IntPtr d);
 
+    [StructLayout(LayoutKind.Sequential)] struct TH { public uint version, control, state; }
+    [DllImport("kernel32")] static extern IntPtr GetCurrentProcess();
+    [DllImport("kernel32")] static extern bool SetProcessInformation(IntPtr p, int what, ref TH v, int size);
+    [DllImport("kernel32")] static extern bool SetProcessInformation(IntPtr p, int what, ref uint v, int size);
+    [DllImport("user32", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string c, string t);
+
     [DllImport("shell32")] static extern int SHGetPropertyStoreForWindow(IntPtr h, ref Guid iid, [MarshalAs(UnmanagedType.Interface)] out IPS ps);
     [DllImport("ole32")] static extern int PropVariantClear(ref PV v);
 
@@ -122,6 +128,23 @@ static class N
         IntPtr res;
         var at = new IntPtr((p.Y << 16) | (p.X & 0xFFFF));
         return SendMessageTimeout(h, 0x84, IntPtr.Zero, at, 2, 100, out res) == IntPtr.Zero ? -1 : (int)res.ToInt64();
+    }
+
+    // A slide has a few milliseconds per picture, also while the PC is busy starting up. So: never slowed down to save
+    // power, and memory kept like any normal program's (Windows gives those it starts at sign-in less).
+    public static void StayQuick()
+    {
+        var t = new TH(); t.version = 1; t.control = 5; t.state = 0;      // execution speed, timer
+        uint normal = 5;
+        try { SetProcessInformation(GetCurrentProcess(), 4, ref t, 12); SetProcessInformation(GetCurrentProcess(), 0, ref normal, 4); }
+        catch (EntryPointNotFoundException) { }
+    }
+
+    // The size of an icon by the clock, in real pixels. 0 = the taskbar isn't there yet.
+    public static int TrayIconSize()
+    {
+        IntPtr bar = FindWindow("Shell_TrayWnd", null);
+        return bar == IntPtr.Zero ? 0 : GetSystemMetricsForDpi(49, GetDpiForWindow(bar));
     }
 
     // Off: no maximise / restore animation for this window.

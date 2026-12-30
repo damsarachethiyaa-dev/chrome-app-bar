@@ -20,6 +20,8 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
@@ -45,6 +47,7 @@ class Win
     public N.R Last;            // where this program last put it (Max)
     public N.R Seen;            // its rect at the previous check
     public double P, Goal, From, AnimAt;   // slide: 0 = hidden, 1 = shown
+    public double DrawnAt; public int Drawn, LateMs;   // the slide's last picture, how many so far, time it was held up
     public bool Show;
     public long Dwell = -1, Leave = -1, MovedAt = -1, MaxAt = -1, HeldAt, SettleUntil, CheckedAt = -100000, VerifyAt = -1;
     public bool Iconic, Zoomed, FromMin, Full, Redo, Held, HeldByKey, WasDown, Dragged;   // Dragged: the mouse was down while it changed
@@ -66,10 +69,11 @@ class Bars
     const uint Later = 0x4000;                     // ASYNCWINDOWPOS: don't wait for Chrome
     const int WindowsMs = 280;                     // Windows' own maximise animation: let it finish first
     const int LeaveMs = 50;                        // mouse away before the bar hides
+    const double LongestMs = 24;                   // the most a slide moves on between two pictures
     const int NearPx = 500;                        // this close to the top edge the mouse is followed frame by frame
 
     readonly Dictionary<IntPtr, Win> wins = new Dictionary<IntPtr, Win>();
-    readonly Dictionary<IntPtr, long> notApps = new Dictionary<IntPtr, long>();
+    readonly Dictionary<IntPtr, long[]> notApps = new Dictionary<IntPtr, long[]>();   // first seen, look again at
     readonly Dictionary<int, int> barByDpi = new Dictionary<int, int>();      // maximised bar height, checked on screen
     readonly Dictionary<int, int> borderByDpi = new Dictionary<int, int>();   // maximised frame overhang, measured
     readonly Dictionary<uint, IntPtr[]> hooks = new Dictionary<uint, IntPtr[]>();   // per process: tells of its windows' changes
@@ -86,7 +90,7 @@ class Bars
     Sink sink;
     volatile bool quitting;
     bool listening, look, fake;                    // look: windows in front may have changed. fake: a test moves the mouse
-    long pausedUntil, nextScan, awakeUntil, movedAt, erroredAt = -100000;
+    long judgedAt = -100000, pausedUntil, nextScan, awakeUntil, movedAt, erroredAt = -100000;
     N.PT lastCur;
     int quickFrames;
 
@@ -108,7 +112,7 @@ class Bars
         changed = OnChange;
         thread = new Thread(Work);
         thread.IsBackground = true;
-        thread.Priority = ThreadPriority.AboveNormal;
+        thread.Priority = ThreadPriority.Highest;
         thread.SetApartmentState(ApartmentState.STA);   // for the app ID lookup
         thread.Start();
         started.WaitOne(5000);
@@ -120,6 +124,7 @@ class Bars
 
     void Work()
     {
+        Warm();
         sink = new Sink();
         sink.Mouse = delegate { Awake(300); Listen(false); };   // one movement is enough to know: from here the position is looked up
         sink.Woken = delegate { Awake(1500); };
@@ -145,6 +150,14 @@ class Bars
             else if (pace == Pace.Soon) N.Wait(15);
             else { Listen(true); N.Wait(listening ? 1000u : 15u); }
         }
+    }
+
+    // Gets the code ready to run now, or the first slide would wait for it.
+    static void Warm()
+    {
+        foreach (var t in new[] { typeof(Bars), typeof(Cover), typeof(N) })
+            foreach (var m in t.GetMethods(BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+                if (!m.IsAbstract && (m.Attributes & MethodAttributes.PinvokeImpl) == 0) RuntimeHelpers.PrepareMethod(m.MethodHandle);
     }
 
     // One screen refresh. (With the screen off or locked the wait can return at once: don't spin then.)
@@ -262,17 +275,18 @@ class Bars
     }
 
     // The app's ID, or null if the window isn't an app's or the user wants its bar left alone. Chrome sets a window's ID
-    // just after creating it, so a "no" is only trusted after 3 s.
+    // just after creating it, which takes a while when the PC has only just started. So a "no" is asked again: all the
+    // time at first, every 5 s after that.
     string IdOf(IntPtr h)
     {
-        long now = Now, seen;
-        if (notApps.TryGetValue(h, out seen) && now - seen > 3000) return null;
+        long now = Now; long[] no;
+        if (notApps.TryGetValue(h, out no) && now < no[1]) return null;
         string id = N.Aumid(h);
         // "Chrome._crx_..." for installed apps; Beta and Dev builds have their own first word.
         bool yes = testFile == null ? id.StartsWith("Chrome") && id.Contains("._crx_") : id.Contains(appId);
         if (yes && !prefs.Off.Contains(id)) { notApps.Remove(h); return id; }
-        if (yes) notApps[h] = now - 10000;
-        else if (!notApps.ContainsKey(h)) notApps[h] = now;
+        if (no == null) notApps[h] = no = new[] { now, 0L };
+        no[1] = yes || now - no[0] > 3000 ? now + 5000 : now;
         return null;
     }
 
@@ -590,7 +604,8 @@ class Bars
         if (goal != w.Goal && (!down || w.Over))
         {
             if (!w.Over) CoverUp(w);
-            w.Goal = goal; w.From = w.P; w.AnimAt = clock.Elapsed.TotalMilliseconds;
+            w.Goal = goal; w.From = w.P; w.AnimAt = w.DrawnAt = clock.Elapsed.TotalMilliseconds;
+            w.Drawn = 0; w.LateMs = 0;
         }
         if (w.Over)
         {
@@ -609,9 +624,14 @@ class Bars
     {
         if (w.P != w.Goal)
         {
-            double full = w.Goal > w.From ? prefs.SlideMs : prefs.SlideMs * 0.875;
-            double t = (clock.Elapsed.TotalMilliseconds - w.AnimAt) / (full * Math.Max(0.4, Math.Abs(w.Goal - w.From)));
+            double full = w.Goal > w.From ? prefs.SlideMs : prefs.SlideMs * 0.875, at = clock.Elapsed.TotalMilliseconds;
+            // Held up (the PC is busy): carry on from where it was. Catching up would look like a jump.
+            double late = at - w.DrawnAt - LongestMs;
+            if (late > 0) { w.AnimAt += late; w.LateMs += (int)late; }
+            w.DrawnAt = at; w.Drawn++;
+            double t = (at - w.AnimAt) / (full * Math.Max(0.4, Math.Abs(w.Goal - w.From)));
             w.P = t >= 1 ? w.Goal : w.From + (w.Goal - w.From) * (1 - Math.Pow(1 - t, 1.7));   // quick start, soft landing, no crawl over the last pixel
+            if (w.P == w.Goal) Judge(w);
         }
         if (w.Over)
         {
@@ -625,6 +645,17 @@ class Bars
         int y = w.Work.Top - w.Off + (int)Math.Round((w.Off - w.Border) * w.P);
         if (y != r.T) { N.SetWindowPos(w.H, IntPtr.Zero, r.L, y, 0, 0, MoveFlags); N.GetWindowRect(w.H, out r); }
         w.Last = r;
+    }
+
+    // A line in the log for a slide that can't have looked right, so that a report can be traced.
+    void Judge(Win w)
+    {
+        int lifted = w.Cover == null ? 0 : w.Cover.Lifted;
+        if (w.Over && lifted == 0 && w.LateMs < 150) return;
+        if (w.Cover != null) w.Cover.Lifted = 0;
+        if (Now - judgedAt < 5000) return;
+        judgedAt = Now;
+        log("slide: " + w.Drawn + " pictures" + (w.Over ? "" : ", no cover") + (lifted > 0 ? ", cover had slipped behind" : "") + (w.LateMs > 0 ? ", held up " + w.LateMs + " ms" : ""));
     }
 
     // Hidden, the bar sits above the screen edge. With another screen there it would show on that one, so it is cut off
@@ -647,11 +678,22 @@ class Bars
         return N.IsZoomed(w.H) && N.Same(r, w.Last) && r.T == w.Work.Top - w.Off;
     }
 
+    // A cover that doesn't work is thrown away and made anew, now and again at the next slide.
+    bool Prepare(Win w)
+    {
+        for (int i = 0; i < 2; i++)
+        {
+            if (w.Cover == null) w.Cover = new Cover(w.H);
+            if (w.Cover.Ready(w.Work, w.Border, w.Off, w.OffDpi)) return true;
+            w.Cover.Dispose(); w.Cover = null;
+        }
+        return false;
+    }
+
     bool CoverUp(Win w)
     {
         Clip(w, false);
-        if (w.Cover == null) w.Cover = new Cover(w.H);
-        if (!w.Cover.Ready(w.Work, w.Border, w.Off, w.OffDpi)) return false;
+        if (!Prepare(w)) return false;
         w.Cover.Push = !prefs.Over;
         w.Cover.Open(w.P);
         w.Over = true;
@@ -873,8 +915,7 @@ class Bars
         if (shown) { w.P = 1; w.Goal = 1; w.Show = true; }
         w.VerifyAt = now + 80;
         w.SettleUntil = now + 60;
-        if (w.Cover == null) w.Cover = new Cover(w.H);
-        w.Cover.Ready(w.Work, w.Border, w.Off, w.OffDpi);
+        if (w.Over) w.Cover.Ready(w.Work, w.Border, w.Off, w.OffDpi); else Prepare(w);
         if (w.Over) { w.Cover.Page(w.Work.Height); w.Cover.Bar(w.P); w.CoverUntil = now + 150; }   // Chrome is laying its page out again underneath
         log("max " + w.H + " " + N.S(r) + " bar " + (w.Off - w.Border) + (shown ? " shown" : ""));
     }

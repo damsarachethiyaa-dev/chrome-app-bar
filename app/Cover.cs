@@ -24,11 +24,14 @@ class Cover : NativeWindow
     Rectangle at;
     int border, off, dpi, rows;
     int barY = int.MinValue, barLight;
-    bool on, topmost, ready, longer;
+    bool on, ready, longer;
 
     public Cover(IntPtr window) { this.window = window; }
 
     public bool Shown { get { return on; } }
+
+    // How often it had slipped behind its own window and was lifted again.
+    public int Lifted;
 
     // The page's copy moves down with the bar instead of standing still.
     public bool Push;
@@ -116,27 +119,37 @@ class Cover : NativeWindow
         N.SetWindowPos(Handle, IntPtr.Zero, 0, 0, at.Width, at.Height + (longer ? 1 : 0), 0x0016);   // NOMOVE | NOZORDER | NOACTIVATE
     }
 
-    static void Copy(IntPtr id, N.R dst, N.R src, byte opacity, bool visible)
+    // If Windows no longer draws the copies (its compositor was restarted, say), this cover has to be made anew.
+    void Copy(IntPtr id, N.R dst, N.R src, byte opacity, bool visible)
     {
         var t = new N.TP();
         t.flags = 0x1F; t.dst = dst; t.src = src; t.opacity = opacity; t.visible = visible ? 1 : 0;
-        N.DwmUpdateThumbnailProperties(id, ref t);
+        if (N.DwmUpdateThumbnailProperties(id, ref t) != 0 && id != shade) ready = false;
     }
 
     // Right above its window. While no other window lies in front of that one it goes above everything instead: a click
     // that brings the window to the front would otherwise lift it over its own cover for a moment.
+    // Where it really is gets looked up every time, never remembered: while the PC starts up or is busy it can end up
+    // behind its own window, and the page would then jump instead of slide for as long as the program runs.
     public void Place(bool look)
     {
+        bool topmost = (N.ExStyle(Handle) & 0x8) != 0;
         if (look)
         {
-            bool free = true;
+            bool free = true, over = false;
             int guard = 0;
             for (IntPtr h = N.GetWindow(window, 3); h != IntPtr.Zero && guard < 3000; h = N.GetWindow(h, 3), guard++)
-                if (h != Handle && InFront(h)) { free = false; break; }
+                if (h == Handle) over = true;
+                else if (free && InFront(h)) free = false;
+            if (on && !over) Lifted++;
             if (free)
             {
-                if (!topmost) { N.SetWindowPos(Handle, OnTop, 0, 0, 0, 0, Still); topmost = true; }
-                return;
+                if (topmost && over) return;
+                // Told twice: Windows ignores "on top" for a window it already thinks is there.
+                if (topmost) N.SetWindowPos(Handle, NotOnTop, 0, 0, 0, 0, Still);
+                N.SetWindowPos(Handle, OnTop, 0, 0, 0, 0, Still);
+                if ((N.ExStyle(Handle) & 0x8) != 0) return;
+                topmost = false;
             }
             if (topmost) { N.SetWindowPos(Handle, NotOnTop, 0, 0, 0, 0, Still); topmost = false; }
         }

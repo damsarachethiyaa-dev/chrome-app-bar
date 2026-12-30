@@ -12,7 +12,7 @@
   <br />
 
   <p>
-    <a href="https://github.com/damsarachethiyaa-dev/chrome-app-bar/releases/latest"><img src="https://img.shields.io/badge/DOWNLOAD-WINDOWS_(V2.4)-0078D4?style=for-the-badge&labelColor=23272e&logo=windows&logoColor=white" alt="DOWNLOAD FOR WINDOWS (V2.4)" /></a>
+    <a href="https://github.com/damsarachethiyaa-dev/chrome-app-bar/releases/latest"><img src="https://img.shields.io/badge/DOWNLOAD-WINDOWS_(V2.5)-0078D4?style=for-the-badge&labelColor=23272e&logo=windows&logoColor=white" alt="DOWNLOAD FOR WINDOWS (V2.5)" /></a>
   </p>
 
   <p>

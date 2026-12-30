@@ -22,8 +22,8 @@ using Microsoft.Win32;
 [assembly: AssemblyDescription("Installs Chrome App Bar")]
 [assembly: AssemblyCompany("Chrome App Bar")]
 [assembly: AssemblyCopyright("Chethiya")]
-[assembly: AssemblyVersion("2.4.0.0")]
-[assembly: AssemblyFileVersion("2.4.0.0")]
+[assembly: AssemblyVersion("2.5.0.0")]
+[assembly: AssemblyFileVersion("2.5.0.0")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 
 namespace ChromeAppBarSetup
@@ -122,6 +122,7 @@ namespace ChromeAppBarSetup
 
             say("Adding shortcuts…");
             Shortcut(StartMenuLink);
+            SHChangeNotify(0x08000000, 0, IntPtr.Zero, IntPtr.Zero);      // Windows keeps old icons otherwise
             Startup.Set(startWithWindows, AppExe);
 
             using (var key = Registry.CurrentUser.CreateSubKey(UninstallKey))
@@ -178,6 +179,8 @@ namespace ChromeAppBarSetup
                 if (Directory.Exists(Folder)) Thread.Sleep(250);
             }
         }
+
+        [System.Runtime.InteropServices.DllImport("shell32")] static extern void SHChangeNotify(int what, uint flags, IntPtr a, IntPtr b);
 
         static void Shortcut(string path)
         {
@@ -325,6 +328,7 @@ namespace ChromeAppBarSetup
             Find<Image>("Logo").Source = new IconBitmapDecoder(logo, BitmapCreateOptions.None, BitmapCacheOption.OnLoad)
                 .Frames.OrderByDescending(f => f.PixelWidth).First();
 
+            window.SourceInitialized += (o, e) => WindowIcon.Set(new System.Windows.Interop.WindowInteropHelper(window).Handle);
             window.MouseLeftButtonDown += (o, e) => { if (e.ButtonState == MouseButtonState.Pressed) window.DragMove(); };
             Find<Button>("CloseX").Click += (o, e) => window.Close();
             cancel.Click += (o, e) => window.Close();

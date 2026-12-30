@@ -175,6 +175,7 @@ class SettingsWindow
         {
             int yes = 1;
             DwmSetWindowAttribute(new WindowInteropHelper(window).Handle, 20, ref yes, 4);   // dark title bar
+            WindowIcon.Set(new WindowInteropHelper(window).Handle);
         };
         // The icon's menu can switch it on and off too.
         window.Activated += delegate { if (saving.IsEnabled) return; prefs.Enabled = Prefs.Load(Prefs.File1).Enabled; hide.IsChecked = prefs.Enabled; };

@@ -19,8 +19,8 @@ using Microsoft.Win32;
 [assembly: AssemblyDescription("Auto-hides the top bar in installed Chrome apps")]
 [assembly: AssemblyCompany("Chrome App Bar")]
 [assembly: AssemblyCopyright("Chethiya")]
-[assembly: AssemblyVersion("2.4.0.0")]
-[assembly: AssemblyFileVersion("2.4.0.0")]
+[assembly: AssemblyVersion("2.5.0.0")]
+[assembly: AssemblyFileVersion("2.5.0.0")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 
 class App : ApplicationContext
@@ -31,8 +31,10 @@ class App : ApplicationContext
     readonly SynchronizationContext ui;
     readonly string logFile, prefsFile;
     readonly object logGate = new object();
+    readonly System.Windows.Forms.Timer look;
     Prefs prefs;
     bool quitting;
+    string iconNow;
 
     public App(string testFile, string match, string prefsFile)
     {
@@ -62,17 +64,23 @@ class App : ApplicationContext
             menu.Opening += delegate { hide.Checked = prefs.Enabled; };
             tray = new NotifyIcon();
             tray.ContextMenuStrip = menu;
-            tray.Icon = LoadIcon();
+            ShowIcon();
             tray.Text = "Chrome App Bar";
             tray.MouseClick += delegate(object o, MouseEventArgs e) { if (e.Button == MouseButtons.Left) OpenSettings(); };
             tray.Visible = true;
+            // At sign-in this program is up before the taskbar is, and the taskbar's size and colour can change later.
+            look = new System.Windows.Forms.Timer();
+            look.Interval = 3000;
+            look.Tick += delegate { ShowIcon(); if (N.TrayIconSize() != 0) look.Interval = 60000; };
+            look.Start();
+            SystemEvents.UserPreferenceChanged += delegate { ui.Post(delegate { ShowIcon(); }, null); };
         }
 
         bars = new Bars(prefs, Log, testFile, match, delegate { ui.Post(delegate { Quit(); }, null); });
 
         // Windows are put back as they were when this program stops for any reason.
-        SystemEvents.SessionEnding += delegate { bars.ReleaseAll(60000); };
-        SystemEvents.DisplaySettingsChanged += delegate { bars.Wake(); };
+        SystemEvents.SessionEnding += delegate { Log("Windows is closing"); bars.ReleaseAll(60000); };
+        SystemEvents.DisplaySettingsChanged += delegate { bars.Wake(); if (tray != null) ui.Post(delegate { ShowIcon(); }, null); };
         Application.ThreadException += delegate(object o, ThreadExceptionEventArgs e) { Log("error " + e.Exception.GetType().Name + ": " + e.Exception.Message); };
         AppDomain.CurrentDomain.UnhandledException += delegate(object o, UnhandledExceptionEventArgs e) { Log("stopped by " + e.ExceptionObject.GetType().Name); bars.ReleaseAll(60000); };
 
@@ -107,11 +115,21 @@ class App : ApplicationContext
         using (Process.Start(new ProcessStartInfo(Application.ExecutablePath, "--settings") { UseShellExecute = false })) { }
     }
 
-    static Icon LoadIcon()
+    // The icon by the clock: the one drawn for exactly this size, white on a dark taskbar and black on a light one.
+    void ShowIcon()
     {
-        try { return Icon.ExtractAssociatedIcon(Application.ExecutablePath); }
-        catch (IOException) { return SystemIcons.Application; }
-        catch (ArgumentException) { return SystemIcons.Application; }
+        int size = N.TrayIconSize();
+        if (size <= 0) size = SystemInformation.SmallIconSize.Width;
+        object light = null;
+        try { light = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "SystemUsesLightTheme", 0); }
+        catch (IOException) { }
+        catch (System.Security.SecurityException) { }
+        string name = light is int && (int)light != 0 ? "tray-black.ico" : "tray-white.ico", now = name + size;
+        if (now == iconNow) return;
+        iconNow = now;
+        var old = tray.Icon;
+        using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream(name)) tray.Icon = new Icon(s, size, size);
+        if (old != null) old.Dispose();
     }
 
     void Log(string m)
@@ -134,7 +152,7 @@ class App : ApplicationContext
         if (quitting) return;
         quitting = true;
         bars.Stop();
-        if (tray != null) tray.Visible = false;
+        if (tray != null) { look.Stop(); tray.Visible = false; }
         Log("exit");
         ExitThread();
     }
@@ -179,6 +197,10 @@ static class Program
         {
             if (!first) { if (test == null) Settings(null); return; }   // already running: opened from the Start menu for its settings
             N.SetProcessDpiAwarenessContext(new IntPtr(-4));
+            N.StayQuick();
+            // A little ahead of the programs that all start at sign-in. It sleeps nearly all the time.
+            try { using (var me = Process.GetCurrentProcess()) me.PriorityClass = ProcessPriorityClass.AboveNormal; }
+            catch (System.ComponentModel.Win32Exception) { }
             Application.EnableVisualStyles();
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
             Application.Run(new App(test, test == null ? null : args[2], args.Length > 3 ? args[3] : Prefs.File1));
